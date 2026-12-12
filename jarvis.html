@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111114">
+<title>Jarvis AI | Coach Gado</title>
+<style>
+:root{color-scheme:dark;--bg:#101012;--panel:#1b1b20;--panel2:#25252b;--red:#db2126;--text:#f5f5f5;--muted:#a8a8b0;--line:#38383f;--green:#31c48d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:Tahoma,Arial,sans-serif;min-height:100vh}
+button,input,textarea{font:inherit}.wrap{max-width:920px;margin:auto;padding:18px;min-height:100vh;display:flex;flex-direction:column}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding:8px 0 16px}
+.brand{display:flex;align-items:center;gap:12px}.logo{background:var(--red);font-weight:900;font-size:25px;border-radius:12px;padding:8px 14px}.brand h1{font-size:18px;margin:0}.brand small{color:var(--muted)}
+.btn{background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:10px 14px;border-radius:9px;cursor:pointer}.primary{background:var(--red);border-color:var(--red)}.btn:disabled{opacity:.45;cursor:not-allowed}
+#auth{max-width:420px;width:100%;margin:50px auto;background:var(--panel);padding:22px;border:1px solid var(--line);border-radius:16px}
+.field{display:flex;flex-direction:column;gap:7px;margin:12px 0}.field label{font-size:13px;color:var(--muted)}.field input{background:#111114;color:white;border:1px solid var(--line);border-radius:9px;padding:12px}
+#chatShell{display:none;flex:1;min-height:0}.bar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 0}.status{font-size:12px;color:var(--muted)}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);margin-left:6px}
+#messages{flex:1;overflow:auto;min-height:300px;max-height:calc(100vh - 250px);padding:12px 0;display:flex;flex-direction:column;gap:12px}
+.msg{max-width:86%;padding:13px 15px;border-radius:14px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}.user{align-self:flex-start;background:#392024;border:1px solid #693036}.assistant{align-self:flex-end;background:var(--panel);border:1px solid var(--line)}
+.composer{display:flex;gap:9px;align-items:flex-end;padding:12px 0 4px;border-top:1px solid var(--line)}textarea{flex:1;resize:vertical;min-height:52px;max-height:160px;background:#17171b;color:white;border:1px solid var(--line);border-radius:10px;padding:13px;outline:none}
+.note{color:var(--muted);font-size:12px;line-height:1.6;margin:8px 0}.error{color:#ff8589;font-size:13px;margin-top:10px}.welcome{margin:auto;text-align:center;color:var(--muted);padding:35px 10px}.welcome strong{display:block;color:var(--text);font-size:22px;margin-bottom:8px}
+@media(max-width:600px){.wrap{padding:12px}.msg{max-width:94%}.brand h1{font-size:16px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+ <div class="brand"><div class="logo">G</div><div><h1>COACH GADO · JARVIS</h1><small>Nemotron Cloud Assistant</small></div></div>
+ <div id="headerActions" hidden><button class="btn" id="clearBtn">محادثة جديدة</button> <button class="btn" id="logoutBtn">خروج</button></div>
+</header>
+<section id="auth">
+ <h2 style="margin-top:0">تسجيل الدخول</h2>
+ <p class="note">استخدم حساب المدرب المسجل في Coach Gado Fitness Hub. الوصول محمي بصلاحيات Supabase.</p>
+ <form id="loginForm">
+  <div class="field"><label for="email">البريد الإلكتروني</label><input id="email" type="email" autocomplete="username" required></div>
+  <div class="field"><label for="password">كلمة المرور</label><input id="password" type="password" autocomplete="current-password" required></div>
+  <button class="btn primary" id="loginBtn" type="submit" style="width:100%">تسجيل الدخول</button>
+  <div id="authError" class="error" role="alert"></div>
+ </form>
+</section>
+<section id="chatShell">
+ <div class="bar"><div class="status"><span class="dot"></span><span id="statusText">متصل بحسابك</span></div><div class="status">Model: Nemotron 3.5 Lightning</div></div>
+ <div id="messages" aria-live="polite"><div class="welcome"><strong>أهلاً بك في Jarvis</strong>اسأل عن التخطيط، التدريب، التغذية، البرمجة أو إدارة العمل.</div></div>
+ <form id="chatForm" class="composer">
+  <textarea id="prompt" placeholder="اكتب رسالتك هنا..." maxlength="6000" required></textarea>
+  <button class="btn primary" id="sendBtn" type="submit">إرسال</button>
+ </form>
+ <p class="note">نسخة تجريبية: لا ترسل بيانات صحية حساسة أو معلومات تعريفية للعملاء. المحادثة لا تُحفظ في قاعدة البيانات في هذه النسخة.</p>
+ <div id="chatError" class="error" role="alert"></div>
+</section>
+</div>
+<script type="module">
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+
+const SUPABASE_URL = "https://glvkkbqtgwfezurkbmek.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_7h2Oz70ypR9UTmh16rAK0g_Hnt14YfV";
+const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+const $ = (id) => document.getElementById(id);
+let history = [];
+let busy = false;
+
+function showSession(session) {
+  $("auth").style.display = session ? "none" : "block";
+  $("chatShell").style.display = session ? "flex" : "none";
+  $("headerActions").hidden = !session;
+}
+function addMessage(role, content) {
+  const empty = $("messages").querySelector(".welcome");
+  if (empty) empty.remove();
+  const node = document.createElement("div");
+  node.className = "msg " + (role === "user" ? "user" : "assistant");
+  node.textContent = content;
+  $("messages").appendChild(node);
+  $("messages").scrollTop = $("messages").scrollHeight;
+}
+function setBusy(value) {
+  busy = value;
+  $("sendBtn").disabled = value;
+  $("prompt").disabled = value;
+  $("sendBtn").textContent = value ? "处理中…" : "إرسال";
+  $("statusText").textContent = value ? "جارٍ التفكير..." : "متصل بحسابك";
+}
+
+$("loginForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("authError").textContent = "";
+  $("loginBtn").disabled = true;
+  try {
+    const { error } = await supabase.auth.signInWithPassword({
+      email: $("email").value.trim(),
+      password: $("password").value
+    });
+    if (error) throw error;
+  } catch (error) {
+    $("authError").textContent = error.message || "تعذر تسجيل الدخول.";
+  } finally {
+    $("loginBtn").disabled = false;
+  }
+});
+
+$("logoutBtn").addEventListener("click", async () => {
+  await supabase.auth.signOut();
+  history = [];
+  $("messages").innerHTML = '<div class="welcome"><strong>أهلاً بك في Jarvis</strong>اسأل عن التخطيط، التدريب، التغذية، البرمجة أو إدارة العمل.</div>';
+});
+
+$("clearBtn").addEventListener("click", () => {
+  history = [];
+  $("messages").innerHTML = '<div class="welcome"><strong>محادثة جديدة</strong>ابدأ بسؤال جديد.</div>';
+  $("chatError").textContent = "";
+});
+
+$("chatForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (busy) return;
+  const prompt = $("prompt").value.trim();
+  if (!prompt) return;
+  $("chatError").textContent = "";
+  history.push({ role: "user", content: prompt });
+  addMessage("user", prompt);
+  $("prompt").value = "";
+  setBusy(true);
+  try {
+    const { data, error } = await supabase.functions.invoke("nemotron-chat", {
+      body: { messages: history.slice(-12) }
+    });
+    if (error) {
+      const context = error.context;
+      if (context && typeof context.json === "function") {
+        const payload = await context.json().catch(() => ({}));
+        throw new Error(payload.error || error.message);
+      }
+      throw error;
+    }
+    if (!data?.success || typeof data.reply !== "string") {
+      throw new Error(data?.error || "لم يصل رد صالح من النموذج.");
+    }
+    history.push({ role: "assistant", content: data.reply });
+    addMessage("assistant", data.reply);
+  } catch (error) {
+    const msg = error.message || "حدث خطأ أثناء الاتصال.";
+    const friendly = msg === "nvidia_key_not_configured"
+      ? "مفتاح NVIDIA لم تتم إضافته إلى أسرار Supabase بعد."
+      : msg === "coach_only" ? "هذا الحساب لا يملك صلاحية المدرب."
+      : msg === "nvidia_rate_limited" ? "تم بلوغ حد الطلبات المجاني. انتظر قليلاً ثم أعد المحاولة."
+      : msg;
+    $("chatError").textContent = friendly;
+    history.pop();
+  } finally {
+    setBusy(false);
+    $("prompt").focus();
+  }
+});
+
+supabase.auth.onAuthStateChange((_event, session) => showSession(session));
+const { data: { session } } = await supabase.auth.getSession();
+showSession(session);
+</script>
+</body>
+</html>
